@@ -12,6 +12,49 @@
 #define PORT 55000
 #define BUFFER_SIZE 2048
 
+static const char *CLR_RESET = "\033[0m";
+static const char *CLR_CYAN = "\033[34m";    // blue
+static const char *CLR_YELLOW = "\033[33m";  // yellow
+static const char *CLR_GREEN = "\033[31m";   // red (use for emphasis)
+static const char *CLR_MAGENTA = "\033[34m"; // reuse blue for contrast
+
+static void spinner(const char *label, int steps) {
+    static const char frames[] = "|/-\\";
+    printf("%s ", label);
+    fflush(stdout);
+    for (int i = 0; i < steps; i++) {
+        printf("\r%s %c ", label, frames[i % 4]);
+        fflush(stdout);
+        usleep(120000);
+    }
+    printf("\r%s ...\n", label);
+}
+
+static void intro_animation(void) {
+    const char *lines[] = {
+        "  ______                        ______                       _ ",
+        " / _____)                      / _____)                     | |",
+        "| /  ___ _   _  ____  ___  ___| /  ___ _   _  ____  ___  ___| |",
+        "| | (___) | | |/ _  )/___)/___) | (___) | | |/ _  )/___)/___)_|",
+        "| \\____/| |_| ( (/ /|___ |___ | \\____/| |_| ( (/ /|___ |___ |_ ",
+        " \\_____/ \\____|\\____|___/(___/ \\_____/ \\____|\\____|___/(___/|_|"};
+    size_t count = sizeof(lines) / sizeof(lines[0]);
+    printf("\n%s", CLR_CYAN);
+    for (size_t i = 0; i < count; i++) {
+        for (const char *p = lines[i]; *p; p++) {
+            putchar(*p);
+            fflush(stdout);
+            usleep(8000);
+        }
+        putchar('\n');
+        fflush(stdout);
+        usleep(40000);
+    }
+    printf("%s", CLR_RESET);
+    printf("%sWELCOME TO GUESS-GUESS!%s  Guess letters, crack the word, have fun!\n\n",
+           CLR_YELLOW, CLR_RESET);
+}
+
 static void die(const char *msg) {
     perror(msg);
     exit(EXIT_FAILURE);
@@ -101,19 +144,6 @@ static int parse_bool_field(const char *json, const char *key, int *out) {
     return 1;
 }
 
-static void print_banner(void) {
-    const char *reset = "\033[0m";
-    const char *cyan = "\033[36m";
-    const char *yellow = "\033[33m";
-    printf("\n%s███████ ██    ██ ███████ ███████ ███████ %s\n", cyan, reset);
-    printf("%s██      ██    ██ ██      ██      ██      %s\n", cyan, reset);
-    printf("%s█████   ██    ██ █████   █████   ███████ %s   WELCOME TO %sGUESS-GUESS!%s\n",
-           cyan, reset, yellow, reset);
-    printf("%s██      ██    ██ ██      ██           ██ %s   Guess letters, crack the word, have fun!\n",
-           cyan, reset);
-    printf("%s██       ██████  ███████ ███████ ███████ %s\n\n", cyan, reset);
-}
-
 static int prompt_yes_no(const char *prompt) {
     char line[16];
     while (1) {
@@ -194,9 +224,21 @@ int main(int argc, char *argv[]) {
     char buffer[BUFFER_SIZE];
 
     // initial welcome
-    print_banner();
+    intro_animation();
+    printf("How to play:\n");
+    printf("1) Enter a username.\n");
+    printf("2) Choose to create a room or join an existing room.\n");
+    printf("3) On your turn, enter ONE letter and optionally a full-word guess.\n");
+    printf("   - Letters are unlimited.\n");
+    printf("   - Full-word guesses: 3 per round.\n");
+    printf("4) First to reveal all letters or guess the word wins the round.\n");
+    printf("5) After a round, both players can request a rematch and keep score.\n\n");
     if (read_line(sock_fd, buffer, sizeof(buffer)) > 0) {
-        printf("%s\n", buffer);
+        char msg[256] = {0};
+        parse_string_field(buffer, "message", msg, sizeof(msg));
+        if (msg[0]) {
+            printf("%s\n", msg);
+        }
     }
 
     char username[64];
@@ -210,13 +252,16 @@ int main(int argc, char *argv[]) {
 
     send_json(sock_fd, "{\"op\":\"HELLO\",\"user\":\"%s\"}", username);
 
-    printf("Do you want to create a room or join? (c/j): ");
+    printf("%sMain Menu:%s\n", CLR_YELLOW, CLR_RESET);
+    printf("1) Create room\n");
+    printf("2) Join room\n");
+    printf("Select option (1/2): ");
     char choice[8];
     if (!fgets(choice, sizeof(choice), stdin)) {
         return 0;
     }
     int room_id = 0;
-    if (choice[0] == 'c' || choice[0] == 'C') {
+    if (choice[0] == '1') {
         send_json(sock_fd, "{\"op\":\"CREATE_ROOM\"}");
     } else {
         printf("Enter room id to join: ");
@@ -251,7 +296,29 @@ int main(int argc, char *argv[]) {
         if (strstr(buffer, "\"type\":\"INFO\"") || strstr(buffer, "\"type\":\"WELCOME\"") ||
             strstr(buffer, "\"type\":\"ROOM_CREATED\"") || strstr(buffer, "\"type\":\"ROOM_JOINED\"") ||
             strstr(buffer, "\"type\":\"PONG\"")) {
-            printf("%s\n", buffer);
+            char msg[256] = {0};
+            int room = 0;
+            int seat = 0;
+            parse_string_field(buffer, "message", msg, sizeof(msg));
+            parse_int_field(buffer, "room", &room);
+            parse_int_field(buffer, "seat", &seat);
+
+            if (strstr(buffer, "\"type\":\"WELCOME\"")) {
+                printf("%s\n", msg[0] ? msg : "Welcome!");
+            } else if (strstr(buffer, "\"type\":\"ROOM_CREATED\"")) {
+                printf("%sRoom created! Share this room id with your friend: %d%s\n",
+                       CLR_YELLOW, room, CLR_RESET);
+                spinner("Waiting for opponent to join", 10);
+            } else if (strstr(buffer, "\"type\":\"ROOM_JOINED\"")) {
+                printf("%sJoined room %d (seat %d). Waiting for start...%s\n", CLR_YELLOW, room,
+                       seat, CLR_RESET);
+                spinner("Waiting for game start", 10);
+            } else if (msg[0]) {
+                printf("%s\n", msg);
+                if (strstr(msg, "Waiting for opponent")) {
+                    spinner("Waiting", 10);
+                }
+            }
             continue;
         }
 
@@ -283,17 +350,17 @@ int main(int argc, char *argv[]) {
             parse_int_field(buffer, "opponent_letters", &opp_letters);
             parse_int_field(buffer, "opponent_guesses_left", &opp_guess);
             parse_string_field(buffer, "progress", progress, sizeof(progress));
-            printf("\n--- TURN UPDATE ---\n");
-            printf("Your letters   : %d\n", letters_found);
-            printf("Word guesses   : %d left\n", guesses_left);
-            printf("Your progress  : %s\n", progress);
-            printf("Opponent found : %d letters\n", opp_letters);
-            printf("Opponent word guesses : %d left\n", opp_guess);
+            printf("\n%s--- TURN UPDATE ---%s\n", CLR_CYAN, CLR_RESET);
+            printf("Your letters        : %d\n", letters_found);
+            printf("Word guesses left   : %d\n", guesses_left);
+            printf("Your progress       : %s\n", progress);
+            printf("Opponent letters    : %d\n", opp_letters);
+            printf("Opponent word tries : %d\n", opp_guess);
             if (your_turn) {
-                printf("It's your turn!\n");
+                printf("%sIt's your turn!%s\n", CLR_GREEN, CLR_RESET);
                 prompt_turn(sock_fd);
             } else {
-                printf("Waiting for opponent...\n");
+                spinner("Waiting for opponent turn", 8);
             }
             continue;
         }
@@ -305,8 +372,9 @@ int main(int argc, char *argv[]) {
             parse_string_field(buffer, "result", result, sizeof(result));
             parse_string_field(buffer, "progress", progress, sizeof(progress));
             parse_int_field(buffer, "guesses_left", &guesses_left);
-            printf("\nLetter guess %s.\nProgress: %s\nGuesses left: %d\n", result, progress,
-                   guesses_left);
+            const char *clr = (strcmp(result, "correct") == 0) ? CLR_GREEN : CLR_MAGENTA;
+            printf("\nLetter guess %s%s%s.\nProgress: %s\nWord guesses left: %d\n", clr, result,
+                   CLR_RESET, progress, guesses_left);
             continue;
         }
 
@@ -336,8 +404,29 @@ int main(int argc, char *argv[]) {
             parse_int_field(buffer, "opponent_letters", &opp);
             parse_int_field(buffer, "your_wins", &your_wins);
             parse_int_field(buffer, "opponent_wins", &opp_wins);
-            printf("\n=== GAME OVER ===\n");
-            printf("Result   : %s\n", status);
+            int is_win = strcmp(status, "win") == 0;
+            int is_lose = strcmp(status, "lose") == 0;
+            const char *clr = is_win ? CLR_GREEN : (is_lose ? CLR_MAGENTA : CLR_YELLOW);
+
+            printf("\n%s=== GAME OVER ===%s\n", CLR_CYAN, CLR_RESET);
+            if (is_win) {
+                printf("%s _       _                                _ \n", clr);
+                printf("( )  _  ( ) _                            ( )\n");
+                printf("| | ( ) | |(_)  ___    ___     __   _ __ | |\n");
+                printf("| | | | | || |/' _ `\\/' _ `\\ /'__`\\( '__)| |\n");
+                printf("| (_/ \\_) || || ( ) || ( ) |(  ___/| |   | |\n");
+                printf("`\\___x___/'(_)(_) (_)(_) (_)`\\____)(_)   (_)\n");
+                printf("                                         (_)%s\n", CLR_RESET);
+            } else if (is_lose) {
+                printf("%s _                         \n", clr);
+                printf("( )                        \n");
+                printf("| |       _     ___    __  \n");
+                printf("| |  _  /'_`\\ /',__) /'__`\\\n");
+                printf("| |_( )( (_) )\\__, \\(  ___/\n");
+                printf("(____/'`\\___/'(____/'\\____)%s\n", CLR_RESET);
+            } else {
+                printf("Result   : %s%s%s\n", clr, status, CLR_RESET);
+            }
             printf("Word     : %s\n", word);
             printf("You      : %d letters\n", you);
             printf("Opponent : %d letters\n", opp);
@@ -345,7 +434,7 @@ int main(int argc, char *argv[]) {
 
             if (prompt_yes_no("Play another round?")) {
                 send_json(sock_fd, "{\"op\":\"REMATCH\"}");
-                printf("Waiting for opponent to agree...\n");
+                spinner("Waiting for opponent to agree", 12);
                 continue;
             } else {
                 printf("Thanks for playing!\n");
