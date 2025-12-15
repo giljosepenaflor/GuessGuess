@@ -1,0 +1,446 @@
+:root {
+    --primary-blue: #0038a8;
+    --primary-red: #ce1126;
+    --primary-yellow: #fcd116;
+    --bg-color: #f4f7f6;
+    --card-bg: #ffffff;
+    --text-color: #333333;
+    --text-light: #666666;
+    --success: #28a745;
+    --error: #dc3545;
+    --border-radius: 16px;
+    --shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: 'Nunito', sans-serif;
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    display: flex;
+    justify-content: center;
+    min-height: 100vh;
+    background-image: radial-gradient(#e0e0e0 1px, transparent 1px);
+    background-size: 20px 20px;
+}
+
+.app-container {
+    width: 100%;
+    max-width: 480px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+}
+
+/* Header */
+.main-header {
+    text-align: center;
+    margin-bottom: 20px;
+}
+
+.main-header h1 {
+    font-family: 'Fredoka One', cursive;
+    font-size: 2.5rem;
+    color: var(--primary-blue);
+    text-shadow: 2px 2px 0px var(--primary-yellow);
+}
+
+.subtitle {
+    color: var(--text-light);
+    font-weight: 700;
+}
+
+/* Screens */
+.screen {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    transition: opacity 0.3s ease;
+}
+
+.screen.hidden {
+    display: none;
+}
+
+.card {
+    background: var(--card-bg);
+    padding: 30px;
+    border-radius: var(--border-radius);
+    box-shadow: var(--shadow);
+    text-align: center;
+    border-top: 5px solid var(--primary-red);
+}
+
+h2 {
+    font-family: 'Fredoka One', cursive;
+    margin-bottom: 20px;
+    color: var(--primary-blue);
+}
+
+/* Inputs & Buttons */
+input[type="text"],
+input[type="number"] {
+    width: 100%;
+    padding: 15px;
+    border: 2px solid #ddd;
+    border-radius: 12px;
+    font-size: 1.1rem;
+    margin-bottom: 15px;
+    font-family: 'Nunito', sans-serif;
+    text-align: center;
+    transition: border-color 0.2s;
+}
+
+input:focus {
+    border-color: var(--primary-blue);
+    outline: none;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    border: none;
+    border-radius: 12px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.1s, opacity 0.2s;
+    font-family: 'Fredoka One', cursive;
+}
+
+button:active {
+    transform: scale(0.98);
+}
+
+.btn-primary {
+    background-color: var(--primary-blue);
+    color: white;
+}
+
+.btn-secondary {
+    background-color: #e0e0e0;
+    color: var(--text-color);
+}
+
+.btn-action {
+    background-color: var(--primary-yellow);
+    color: var(--primary-blue);
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+.btn-action.secondary {
+    background-color: var(--primary-blue);
+    color: white;
+}
+
+/* Lobby */
+.divider {
+    margin: 15px 0;
+    color: var(--text-light);
+    font-weight: bold;
+    position: relative;
+}
+
+.join-room-container {
+    display: flex;
+    gap: 10px;
+}
+
+.join-room-container input {
+    margin-bottom: 0;
+    width: 40%;
+}
+
+/* Waiting */
+.loader {
+    border: 5px solid #f3f3f3;
+    border-top: 5px solid var(--primary-blue);
+    border-radius: 50%;
+    width: 50px;
+    height: 50px;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 20px;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+.highlight {
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: var(--primary-red);
+    background: #ffebee;
+    padding: 5px 10px;
+    border-radius: 8px;
+}
+
+/* Game Screen */
+.game-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.player-card {
+    background: white;
+    padding: 10px;
+    border-radius: 12px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 40%;
+}
+
+.player-card.me {
+    border-left: 4px solid var(--primary-blue);
+}
+
+.player-card.opponent {
+    border-right: 4px solid var(--primary-red);
+    flex-direction: row-reverse;
+    text-align: right;
+}
+
+.avatar {
+    font-size: 1.5rem;
+}
+
+.player-info {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.player-info .name {
+    font-weight: bold;
+    font-size: 0.9rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.player-info .status {
+    font-size: 0.7rem;
+    color: var(--text-light);
+}
+
+.opp-progress {
+    font-family: 'Fredoka One', monospace;
+    font-size: 0.8rem;
+    color: var(--primary-red);
+    margin-top: 2px;
+    letter-spacing: 2px;
+}
+
+.vs-badge {
+    font-family: 'Fredoka One', cursive;
+    color: var(--primary-yellow);
+    font-size: 1.2rem;
+    text-shadow: 1px 1px 0 #000;
+}
+
+.game-board {
+    background: white;
+    padding: 20px;
+    border-radius: var(--border-radius);
+    box-shadow: var(--shadow);
+    text-align: center;
+    margin-bottom: 20px;
+    position: relative;
+    overflow: hidden;
+}
+
+.game-board::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 5px;
+    background: linear-gradient(90deg, var(--primary-blue), var(--primary-red), var(--primary-yellow));
+}
+
+.category-badge {
+    display: inline-block;
+    background: #eee;
+    padding: 5px 15px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    font-weight: bold;
+    color: #555;
+    margin-bottom: 15px;
+}
+
+.word-display {
+    font-family: 'Fredoka One', monospace;
+    font-size: 2rem;
+    color: var(--text-color);
+    margin-bottom: 10px;
+    word-break: break-word;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+}
+
+.word-display .char {
+    display: inline-block;
+    min-width: 20px;
+}
+
+.word-display .word-spacer {
+    display: inline-block;
+    width: 30px; /* Adjust for desired gap between words */
+}
+
+.hint-display {
+    font-style: italic;
+    color: var(--text-light);
+    font-size: 0.9rem;
+}
+
+.game-controls {
+    background: white;
+    padding: 20px;
+    border-radius: var(--border-radius);
+    box-shadow: var(--shadow);
+}
+
+.turn-indicator {
+    text-align: center;
+    font-weight: bold;
+    margin-bottom: 15px;
+    color: var(--primary-blue);
+}
+
+.input-area {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+.input-area input {
+    margin-bottom: 0;
+    text-transform: uppercase;
+}
+
+/* Virtual Keyboard */
+.keyboard-container {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    margin: 15px 0;
+    max-width: 100%;
+}
+
+.key {
+    width: 30px;
+    height: 40px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    cursor: pointer;
+    background: #fff;
+    transition: all 0.2s;
+    user-select: none;
+}
+
+.key:hover {
+    background: #eee;
+}
+
+.key.correct {
+    background-color: var(--success);
+    color: white;
+    border-color: var(--success);
+}
+
+.key.used {
+    background-color: #999;
+    color: white;
+    border-color: #999;
+}
+
+.stats-row {
+    display: flex;
+    justify-content: space-around;
+    font-size: 0.9rem;
+    color: var(--text-light);
+}
+
+.stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.stat .value {
+    font-weight: bold;
+    color: var(--text-color);
+    font-size: 1.1rem;
+}
+
+.game-log {
+    margin-top: 15px;
+    height: 100px;
+    overflow-y: auto;
+    font-size: 0.8rem;
+    color: #777;
+    text-align: center;
+    padding: 10px;
+    background: rgba(0,0,0,0.03);
+    border-radius: 8px;
+}
+
+/* Game Over */
+.final-word {
+    font-size: 1.2rem;
+    margin-bottom: 20px;
+}
+
+.results-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.result-item {
+    background: #f9f9f9;
+    padding: 10px;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+}
+
+.result-item strong {
+    font-size: 1.5rem;
+    color: var(--primary-blue);
+}
+
+footer {
+    text-align: center;
+    margin-top: auto;
+    padding-top: 20px;
+    font-size: 0.8rem;
+    color: #999;
+}

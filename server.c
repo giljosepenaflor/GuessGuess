@@ -313,19 +313,19 @@ static void send_state(Room *room) {
 
     send_json(p1->socket_fd,
               "{\"type\":\"TURN\",\"your_turn\":%d,\"guesses_left\":%d,"
-              "\"letters_found\":%d,\"progress\":\"%s\","
+              "\"letters_found\":%d,\"total_letters\":%d,\"progress\":\"%s\","
               "\"opponent_letters\":%d,\"opponent_guesses_left\":%d,"
-              "\"player\":\"%s\",\"opponent\":\"%s\"}",
-              turn == 0 ? 1 : 0, p1->word_guesses_left, p1->letters_found, p1->progress,
-              p2->letters_found, p2->word_guesses_left, p1_name, p2_name);
+              "\"player\":\"%s\",\"opponent\":\"%s\",\"guessed_letters\":\"%s\"}",
+              turn == 0 ? 1 : 0, p1->word_guesses_left, p1->letters_found, room->total_letters, p1->progress,
+              p2->letters_found, p2->word_guesses_left, p1_name, p2_name, p1->guessed_letters);
 
     send_json(p2->socket_fd,
               "{\"type\":\"TURN\",\"your_turn\":%d,\"guesses_left\":%d,"
-              "\"letters_found\":%d,\"progress\":\"%s\","
+              "\"letters_found\":%d,\"total_letters\":%d,\"progress\":\"%s\","
               "\"opponent_letters\":%d,\"opponent_guesses_left\":%d,"
-              "\"player\":\"%s\",\"opponent\":\"%s\"}",
-              turn == 1 ? 1 : 0, p2->word_guesses_left, p2->letters_found, p2->progress,
-              p1->letters_found, p1->word_guesses_left, p2_name, p1_name);
+              "\"player\":\"%s\",\"opponent\":\"%s\",\"guessed_letters\":\"%s\"}",
+              turn == 1 ? 1 : 0, p2->word_guesses_left, p2->letters_found, room->total_letters, p2->progress,
+              p1->letters_found, p1->word_guesses_left, p2_name, p1_name, p2->guessed_letters);
 }
 
 static void end_game(Room *room, int winner_index) {
@@ -441,9 +441,10 @@ static void start_game(Room *room) {
                                      : (room->current_turn == 0 ? "Player 1" : "Player 2");
         send_json(p->socket_fd,
                   "{\"type\":\"GAME_START\",\"room\":%d,\"word_length\":%zu,"
+                  "\"total_letters\":%d,"
                   "\"word_guesses\":3,\"category\":\"%s\",\"hint\":\"%s\","
                   "\"you\":\"%s\",\"opponent\":\"%s\",\"first_player\":\"%s\"}",
-                  room->id, strlen(room->word), room->category, room->hint, you_name,
+                  room->id, strlen(room->word), room->total_letters, room->category, room->hint, you_name,
                   opp_name, first_name);
     }
     room->rematch_ready[0] = room->rematch_ready[1] = 0;
@@ -710,23 +711,28 @@ static void *client_thread(void *arg) {
             char word_guess[MAX_WORD_LEN] = {0};
             parse_string_field(buffer, "letter", letter_str, sizeof(letter_str));
             parse_string_field(buffer, "word", word_guess, sizeof(word_guess));
-            if (strlen(letter_str) != 1 || !isalpha(letter_str[0])) {
+
+            int has_letter = (strlen(letter_str) == 1 && isalpha(letter_str[0]));
+            int has_word = (word_guess[0] != '\0');
+
+            if (!has_letter && !has_word) {
                 send_json(player->socket_fd,
-                          "{\"type\":\"ERROR\",\"message\":\"Provide single letter\"}");
+                          "{\"type\":\"ERROR\",\"message\":\"Provide a letter or a word guess\"}");
                 if (!room->finished) {
                     send_state(room); // re-prompt the current turn
                 }
                 pthread_mutex_unlock(&rooms_mutex);
                 continue;
             }
-            char letter = (char)tolower(letter_str[0]);
+
+            char letter = has_letter ? (char)tolower(letter_str[0]) : 0;
             int winner = -1;
 
-            if (word_guess[0] != '\0') {
+            if (has_word) {
                 if (player->word_guesses_left <= 0) {
                     send_json(player->socket_fd,
                               "{\"type\":\"ERROR\",\"message\":\"No word guesses left\"}");
-                    word_guess[0] = '\0'; // treat as skipped, continue with letter
+                    // treat as skipped, continue with letter if any
                 } else {
                     player->word_guesses_left--;
                     if (strcasecmp(word_guess, room->word) == 0) {
@@ -763,41 +769,43 @@ static void *client_thread(void *arg) {
                 continue;
             }
 
-            if (already_guessed(player, letter)) {
-                send_json(player->socket_fd,
-                          "{\"type\":\"ERROR\",\"message\":\"Letter already guessed\"}");
-                if (!room->finished) {
-                    send_state(room); // keep the same player's turn with an updated prompt
+            if (has_letter) {
+                if (already_guessed(player, letter)) {
+                    send_json(player->socket_fd,
+                              "{\"type\":\"ERROR\",\"message\":\"Letter already guessed\"}");
+                    if (!room->finished) {
+                        send_state(room); // keep the same player's turn with an updated prompt
+                    }
+                    pthread_mutex_unlock(&rooms_mutex);
+                    continue;
                 }
-                pthread_mutex_unlock(&rooms_mutex);
-                continue;
-            }
-            add_guessed_letter(player, letter);
+                add_guessed_letter(player, letter);
 
-            int correct = process_letter_guess(room, player, letter);
+                int correct = process_letter_guess(room, player, letter);
 
-            if (player->letters_found >= room->total_letters) {
-                winner = idx;
-            }
+                if (player->letters_found >= room->total_letters) {
+                    winner = idx;
+                }
 
-            send_json(player->socket_fd,
-                      "{\"type\":\"RESULT\",\"result\":\"%s\",\"letter\":\"%c\","
-                      "\"progress\":\"%s\",\"letters_found\":%d,\"guesses_left\":%d}",
-                      correct ? "correct" : "incorrect", letter, player->progress,
-                      player->letters_found, player->word_guesses_left);
-
-            Player *opponent = room->players[1 - idx];
-            if (opponent) {
-                // Send opponent's progress to the player who just guessed
                 send_json(player->socket_fd,
-                          "{\"type\":\"OPPONENT_UPDATE\",\"opponent_letters\":%d,"
-                          "\"opponent_guesses_left\":%d}",
-                          opponent->letters_found, opponent->word_guesses_left);
-                // Send player's progress to the opponent
-                send_json(opponent->socket_fd,
-                          "{\"type\":\"OPPONENT_UPDATE\",\"opponent_letters\":%d,"
-                          "\"opponent_guesses_left\":%d}",
+                          "{\"type\":\"RESULT\",\"result\":\"%s\",\"letter\":\"%c\","
+                          "\"progress\":\"%s\",\"letters_found\":%d,\"guesses_left\":%d}",
+                          correct ? "correct" : "incorrect", letter, player->progress,
                           player->letters_found, player->word_guesses_left);
+
+                Player *opponent = room->players[1 - idx];
+                if (opponent) {
+                    // Send opponent's progress to the player who just guessed
+                    send_json(player->socket_fd,
+                              "{\"type\":\"OPPONENT_UPDATE\",\"opponent_letters\":%d,"
+                              "\"opponent_guesses_left\":%d}",
+                              opponent->letters_found, opponent->word_guesses_left);
+                    // Send player's progress to the opponent
+                    send_json(opponent->socket_fd,
+                              "{\"type\":\"OPPONENT_UPDATE\",\"opponent_letters\":%d,"
+                              "\"opponent_guesses_left\":%d}",
+                              player->letters_found, player->word_guesses_left);
+                }
             }
 
             if (winner != -1) {
