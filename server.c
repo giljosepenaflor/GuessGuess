@@ -44,6 +44,7 @@ typedef struct {
     int rematch_ready[2];
     time_t rematch_ready_ts[2];
     int rematch_timer_active;
+    int current_turn; // index of player whose turn it is (0 or 1), -1 if unset
 } Room;
 
 static Room rooms[MAX_ROOMS];
@@ -308,22 +309,23 @@ static void send_state(Room *room) {
 
     const char *p1_name = strlen(p1->username) ? p1->username : "Player 1";
     const char *p2_name = strlen(p2->username) ? p2->username : "Player 2";
+    int turn = (room->current_turn == 0 || room->current_turn == 1) ? room->current_turn : 0;
 
     send_json(p1->socket_fd,
-              "{\"type\":\"TURN\",\"your_turn\":true,\"guesses_left\":%d,"
+              "{\"type\":\"TURN\",\"your_turn\":%d,\"guesses_left\":%d,"
               "\"letters_found\":%d,\"progress\":\"%s\","
               "\"opponent_letters\":%d,\"opponent_guesses_left\":%d,"
               "\"player\":\"%s\",\"opponent\":\"%s\"}",
-              p1->word_guesses_left, p1->letters_found, p1->progress, p2->letters_found,
-              p2->word_guesses_left, p1_name, p2_name);
+              turn == 0 ? 1 : 0, p1->word_guesses_left, p1->letters_found, p1->progress,
+              p2->letters_found, p2->word_guesses_left, p1_name, p2_name);
 
     send_json(p2->socket_fd,
-              "{\"type\":\"TURN\",\"your_turn\":true,\"guesses_left\":%d,"
+              "{\"type\":\"TURN\",\"your_turn\":%d,\"guesses_left\":%d,"
               "\"letters_found\":%d,\"progress\":\"%s\","
               "\"opponent_letters\":%d,\"opponent_guesses_left\":%d,"
               "\"player\":\"%s\",\"opponent\":\"%s\"}",
-              p2->word_guesses_left, p2->letters_found, p2->progress, p1->letters_found,
-              p1->word_guesses_left, p2_name, p1_name);
+              turn == 1 ? 1 : 0, p2->word_guesses_left, p2->letters_found, p2->progress,
+              p1->letters_found, p1->word_guesses_left, p2_name, p1_name);
 }
 
 static void end_game(Room *room, int winner_index) {
@@ -331,6 +333,7 @@ static void end_game(Room *room, int winner_index) {
         return;
     room->finished = 1;
     room->started = 0;
+    room->current_turn = -1;
     const char *status_p1 = "draw";
     const char *status_p2 = "draw";
     if (winner_index == 0) {
@@ -399,6 +402,7 @@ static Room *create_room(Player *player) {
             rooms[i].finished = 0;
             rooms[i].players[0] = player;
             rooms[i].players[1] = NULL;
+            rooms[i].current_turn = -1;
             player->room_id = rooms[i].id;
             return &rooms[i];
         }
@@ -410,6 +414,7 @@ static void start_game(Room *room) {
     room->started = 1;
     room->finished = 0;
     room->rematch_timer_active = 0;
+    room->current_turn = (rand() % 2); // random deciding factor for first player
     const WordEntry *entry = choose_word();
     strncpy(room->word, entry->word, sizeof(room->word) - 1);
     room->word[sizeof(room->word) - 1] = '\0';
@@ -430,12 +435,16 @@ static void start_game(Room *room) {
         mask_word(room->word, p->progress);
         const char *you_name = strlen(p->username) ? p->username : "You";
         const char *opp_name = (opp && strlen(opp->username)) ? opp->username : "Opponent";
+        const char *first_name = (room->players[room->current_turn] &&
+                                  strlen(room->players[room->current_turn]->username))
+                                     ? room->players[room->current_turn]->username
+                                     : (room->current_turn == 0 ? "Player 1" : "Player 2");
         send_json(p->socket_fd,
                   "{\"type\":\"GAME_START\",\"room\":%d,\"word_length\":%zu,"
                   "\"word_guesses\":3,\"category\":\"%s\",\"hint\":\"%s\","
-                  "\"you\":\"%s\",\"opponent\":\"%s\"}",
+                  "\"you\":\"%s\",\"opponent\":\"%s\",\"first_player\":\"%s\"}",
                   room->id, strlen(room->word), room->category, room->hint, you_name,
-                  opp_name);
+                  opp_name, first_name);
     }
     room->rematch_ready[0] = room->rematch_ready[1] = 0;
     send_state(room);
@@ -684,6 +693,19 @@ static void *client_thread(void *arg) {
             }
 
             int idx = get_player_index(room, player);
+            if (idx < 0) {
+                pthread_mutex_unlock(&rooms_mutex);
+                send_json(player->socket_fd,
+                          "{\"type\":\"ERROR\",\"message\":\"Not seated in this room\"}");
+                continue;
+            }
+            if (room->current_turn != idx) {
+                send_json(player->socket_fd,
+                          "{\"type\":\"ERROR\",\"message\":\"Not your turn\"}");
+                send_state(room);
+                pthread_mutex_unlock(&rooms_mutex);
+                continue;
+            }
             char letter_str[8] = {0};
             char word_guess[MAX_WORD_LEN] = {0};
             parse_string_field(buffer, "letter", letter_str, sizeof(letter_str));
@@ -704,6 +726,7 @@ static void *client_thread(void *arg) {
                 if (player->word_guesses_left <= 0) {
                     send_json(player->socket_fd,
                               "{\"type\":\"ERROR\",\"message\":\"No word guesses left\"}");
+                    word_guess[0] = '\0'; // treat as skipped, continue with letter
                 } else {
                     player->word_guesses_left--;
                     if (strcasecmp(word_guess, room->word) == 0) {
@@ -782,6 +805,10 @@ static void *client_thread(void *arg) {
                 pthread_mutex_unlock(&rooms_mutex);
                 continue;
             }
+
+            // Move to the other player's turn
+            room->current_turn = (room->current_turn == 0) ? 1 : 0;
+            send_state(room);
             pthread_mutex_unlock(&rooms_mutex);
             continue;
         }

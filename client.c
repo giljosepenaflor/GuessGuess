@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <sys/select.h>
 #include <unistd.h>
@@ -15,10 +16,10 @@
 #define BUFFER_SIZE 2048
 
 static const char *CLR_RESET = "\033[0m";
-static const char *CLR_CYAN = "\033[34m";    // blue
-static const char *CLR_YELLOW = "\033[33m";  // yellow
-static const char *CLR_GREEN = "\033[31m";   // red (use for emphasis)
-static const char *CLR_MAGENTA = "\033[34m"; // reuse blue for contrast
+static const char *CLR_CYAN = "\033[94m";    // calm blue for headings/status
+static const char *CLR_YELLOW = "\033[93m";  // warm yellow for prompts
+static const char *CLR_GREEN = "\033[91m";   // soft red for emphasis
+static const char *CLR_MAGENTA = "\033[96m"; // soft cyan for contrast
 
 static char g_you_name[64] = {0};
 static char g_opponent_name[64] = {0};
@@ -44,14 +45,14 @@ static size_t sanitize_name(const char *in, char *out, size_t out_sz) {
 
 static void spinner(const char *label, int steps) {
     static const char frames[] = "|/-\\";
-    printf("%s ", label);
+    printf("%s%s%s ", CLR_CYAN, label, CLR_RESET);
     fflush(stdout);
     for (int i = 0; i < steps; i++) {
-        printf("\r%s %c ", label, frames[i % 4]);
+        printf("\r%s%s %c%s ", CLR_CYAN, label, frames[i % 4], CLR_RESET);
         fflush(stdout);
         usleep(120000);
     }
-    printf("\r%s ...\n", label);
+    printf("\r%s%s ...%s\n", CLR_CYAN, label, CLR_RESET);
 }
 
 static void intro_animation(void) {
@@ -166,20 +167,48 @@ static int prompt_yes_no(const char *prompt) {
     }
 }
 
+static void render_status_panel(const char *you_label, const char *opp_label, int letters_found,
+                                int guesses_left, int opp_letters, int opp_guess,
+                                const char *progress) {
+    printf("%s--------------------------------------------%s\n", CLR_CYAN, CLR_RESET);
+    if (progress && progress[0]) {
+        printf(" Progress : %s\n", progress);
+    }
+    printf(" %-9s | Letters: %-3d | Word guesses left: %-2d\n", you_label, letters_found,
+           guesses_left);
+    printf(" %-9s | Letters: %-3d | Word guesses left: %-2d\n", opp_label, opp_letters,
+           opp_guess);
+    printf("--------------------------------------------\n");
+}
+
+static void flash_first_player(const char *p1, const char *p2, const char *winner) {
+    const char *name1 = (p1 && p1[0]) ? p1 : "Player 1";
+    const char *name2 = (p2 && p2[0]) ? p2 : "Player 2";
+    const char *names[2] = {name1, name2};
+    const char *final_winner = (winner && winner[0]) ? winner : name1;
+
+    printf("%sChoosing who starts...%s\n", CLR_YELLOW, CLR_RESET);
+    int flashes = 10;
+    for (int i = 0; i < flashes; i++) {
+        const char *pick = names[rand() % 2];
+        printf("\r%s> %s%s", CLR_CYAN, pick, CLR_RESET);
+        fflush(stdout);
+        usleep(100000 + (i * 15000));
+    }
+    printf("\r%s> %s begins!%s\n", CLR_YELLOW, final_winner, CLR_RESET);
+}
+
 static void render_turn_ui(const char *you, const char *opponent, int letters_found,
                            int guesses_left, const char *progress, int opp_letters,
                            int opp_guess) {
     const char *you_label = (you && you[0]) ? you : "You";
     const char *opp_label = (opponent && opponent[0]) ? opponent : "Opponent";
 
-    printf("\n%s=== %s's turn ===%s\n", CLR_CYAN, you_label, CLR_RESET);
-    printf("You      : %-15s | Letters: %-3d | Word guesses left: %-2d\n", you_label,
-           letters_found, guesses_left);
-    printf("Opponent : %-15s | Letters: %-3d | Word guesses left: %-2d\n", opp_label,
-           opp_letters, opp_guess);
-    printf("Progress : %s\n", progress);
-    printf("%sEnter one letter, then (optionally) try a full word/phrase guess.%s\n",
-           CLR_YELLOW, CLR_RESET);
+    printf("\n%s[%s's turn]%s\n", CLR_CYAN, you_label, CLR_RESET);
+    render_status_panel(you_label, opp_label, letters_found, guesses_left, opp_letters, opp_guess,
+                        progress);
+    printf("%sEnter one letter, then (optionally) try a full word/phrase guess.%s\n", CLR_YELLOW,
+           CLR_RESET);
 }
 
 static void render_result_banner(const char *who, const char *result, char letter,
@@ -238,6 +267,7 @@ static void prompt_turn(int sock_fd, const char *you, const char *opponent) {
 }
 
 int main(int argc, char *argv[]) {
+    srand((unsigned int)time(NULL));
     const char *host = "127.0.0.1";
     int port = PORT;
     if (argc >= 2) {
@@ -276,11 +306,10 @@ int main(int argc, char *argv[]) {
     printf("How to play:\n");
     printf("1) Enter a username.\n");
     printf("2) Choose to create a room or join an existing room.\n");
-    printf("3) Both players guess simultaneously. Enter ONE letter and optionally a full-word "
-           "guess.\n");
-    printf("   - Letters are unlimited; keep firing guesses.\n");
-    printf("   - Full-word guesses: 3 per round.\n");
-    printf("4) First to reveal all letters or guess the word wins the race.\n");
+    printf("3) A coin flip decides who starts. On your turn, enter ONE letter and optionally a "
+           "full-word guess.\n");
+    printf("   - Letters are unlimited; word guesses: 3 per round.\n");
+    printf("4) Turns alternate; first to reveal all letters or guess the word wins the race.\n");
     printf("5) After a round, both players can request a rematch and keep score.\n\n");
     if (read_line(sock_fd, buffer, sizeof(buffer)) > 0) {
         char msg[256] = {0};
@@ -393,16 +422,20 @@ int main(int argc, char *argv[]) {
             char hint[256] = {0};
             char you_name[64] = {0};
             char opponent_name[64] = {0};
+            char first_player[64] = {0};
             parse_int_field(buffer, "word_length", &len);
             parse_string_field(buffer, "category", category, sizeof(category));
             parse_string_field(buffer, "hint", hint, sizeof(hint));
             parse_string_field(buffer, "you", you_name, sizeof(you_name));
             parse_string_field(buffer, "opponent", opponent_name, sizeof(opponent_name));
+            parse_string_field(buffer, "first_player", first_player, sizeof(first_player));
 
             if (you_name[0])
                 strncpy(g_you_name, you_name, sizeof(g_you_name) - 1);
             if (opponent_name[0])
                 strncpy(g_opponent_name, opponent_name, sizeof(g_opponent_name) - 1);
+            g_opponent_letters = 0;
+            g_opponent_guesses = 3;
 
             printf("\n=== GAME START ===\n");
             printf("Category : %s\n", category);
@@ -413,6 +446,7 @@ int main(int argc, char *argv[]) {
                        g_you_name[0] ? g_you_name : "You",
                        g_opponent_name[0] ? g_opponent_name : "Opponent");
             }
+            flash_first_player(g_you_name, g_opponent_name, first_player);
             printf("Word guesses: 3 (letters are unlimited, but word guess have 3 chances)\n\n");
             continue;
         }
@@ -422,6 +456,7 @@ int main(int argc, char *argv[]) {
             int letters_found = 0;
             int opp_letters = 0;
             int opp_guess = 0;
+            int your_turn = 0;
             char progress[BUFFER_SIZE] = {0};
             char you_name[64] = {0};
             char opponent_name[64] = {0};
@@ -429,6 +464,7 @@ int main(int argc, char *argv[]) {
             parse_int_field(buffer, "letters_found", &letters_found);
             parse_int_field(buffer, "opponent_letters", &opp_letters);
             parse_int_field(buffer, "opponent_guesses_left", &opp_guess);
+            parse_int_field(buffer, "your_turn", &your_turn);
             parse_string_field(buffer, "progress", progress, sizeof(progress));
             parse_string_field(buffer, "player", you_name, sizeof(you_name));
             parse_string_field(buffer, "opponent", opponent_name, sizeof(opponent_name));
@@ -437,10 +473,21 @@ int main(int argc, char *argv[]) {
                 strncpy(g_you_name, you_name, sizeof(g_you_name) - 1);
             if (opponent_name[0])
                 strncpy(g_opponent_name, opponent_name, sizeof(g_opponent_name) - 1);
+            g_opponent_letters = opp_letters;
+            g_opponent_guesses = opp_guess;
 
-            render_turn_ui(you_name, opponent_name, letters_found, guesses_left, progress,
-                           opp_letters, opp_guess);
-            prompt_turn(sock_fd, you_name, opponent_name);
+            const char *you_label = g_you_name[0] ? g_you_name : "You";
+            const char *opp_label = g_opponent_name[0] ? g_opponent_name : "Opponent";
+
+            if (your_turn) {
+                render_turn_ui(you_name, opponent_name, letters_found, guesses_left, progress,
+                               opp_letters, opp_guess);
+                prompt_turn(sock_fd, you_label, opp_label);
+            } else {
+                printf("\n%sWaiting for %s's turn...%s\n", CLR_CYAN, opp_label, CLR_RESET);
+                render_status_panel(you_label, opp_label, letters_found, guesses_left,
+                                    opp_letters, opp_guess, progress);
+            }
             continue;
         }
 
@@ -459,15 +506,11 @@ int main(int argc, char *argv[]) {
             if (letter_buf[0])
                 letter = letter_buf[0];
             render_result_banner("You", result, letter, progress, guesses_left);
-            
+
             // Display opponent progress once after collecting all updates
-            const char *you_label = g_you_name[0] ? g_you_name : "You";
             const char *opp_label = g_opponent_name[0] ? g_opponent_name : "Opponent";
             printf("\n%s progress: %d letters found, %d word guesses left.\n", 
                    opp_label, g_opponent_letters, g_opponent_guesses);
-            
-            // Continue prompting for next guess without re-rendering full turn UI
-            prompt_turn(sock_fd, you_label, opp_label);
             continue;
         }
 
@@ -485,14 +528,11 @@ int main(int argc, char *argv[]) {
             char result[32];
             parse_string_field(buffer, "result", result, sizeof(result));
             printf("Word guess %s.\n", result);
-            
+
             // Display opponent progress once after word guess
             const char *opp_label = g_opponent_name[0] ? g_opponent_name : "Opponent";
             printf("\n%s progress: %d letters found, %d word guesses left.\n", 
                    opp_label, g_opponent_letters, g_opponent_guesses);
-            
-            const char *you_label = g_you_name[0] ? g_you_name : "You";
-            prompt_turn(sock_fd, you_label, opp_label);
             continue;
         }
 
